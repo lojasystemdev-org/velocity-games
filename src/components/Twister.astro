@@ -1,0 +1,73 @@
+---
+import TwisterRoulette from '@/components/TwisterRoulette';
+---
+
+<div class="min-h-screen w-full flex items-center justify-center p-4">
+    <!-- Background Pattern -->
+    <div class="absolute inset-0 opacity-10">
+        <div class="absolute inset-0 bg-pattern"></div>
+    </div>
+
+    <!-- Main Card -->
+    <div class="relative w-full max-w-2xl">
+        <!-- Content Card -->
+        <div class="relative bg-white rounded-3xl shadow-2xl p-8 md:p-12">
+            <div class="text-center mb-8">
+                <div class="inline-block">
+                    <h1 class="text-5xl md:text-6xl font-black mb-3">
+                        <span class="bg-gradient-to-r from-blue-600 via-cyan-500 to-blue-400 bg-clip-text text-transparent">
+                            Twister
+                        </span>
+                    </h1>
+                    <div class="h-1.5 bg-gradient-to-r from-blue-600 via-cyan-500 to-blue-400 rounded-full"></div>
+                </div>
+                <p class="text-gray-600 mt-4 text-lg">
+                    Gira la ruleta y sigue las instrucciones
+                </p>
+            </div>
+
+            <!-- Game Component -->
+            <TwisterRoulette client:load />
+        </div>
+    </div>
+</div>
+
+<style>
+    .bg-pattern {
+        background-image: 
+            radial-gradient(circle at 25px 25px, rgba(255, 255, 255, 0.2) 2%, transparent 0%),
+            radial-gradient(circle at 75px 75px, rgba(255, 255, 255, 0.2) 2%, transparent 0%);
+        background-size: 100px 100px;
+        animation: pattern-slide 20s linear infinite;
+    }
+
+    @keyframes pattern-slide {
+        from {
+            background-position: 0 0;
+        }
+        to {
+            background-position: 100px 100px;
+        }
+    }
+
+    @keyframes pulse-slow {
+        0%, 100% {
+            opacity: 0.5;
+        }
+        50% {
+            opacity: 0.3;
+        }
+    }
+
+    .animate-pulse-slow {
+        animation: pulse-slow 4s ease-in-out infinite;
+    }
+
+    @media (prefers-reduced-motion) {
+        *,
+        ::before,
+        ::after {
+            animation: none !important;
+        }
+    }
+</style>
