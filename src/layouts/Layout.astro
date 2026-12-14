@@ -15,9 +15,16 @@ const { title } = Astro.props as Props
 		<meta charset="UTF-8">
 		<meta name="viewport" content="width=device-width, initial-scale=1.0">
 		<link rel="icon" type="image/x-icon" href="/favicon.ico" />
+		<link rel="manifest" href="/manifest.webmanifest" />
+		<meta name="theme-color" content="#193cb8" />
 		<meta name="generator" content={Astro.generator} />
 		<title>{title}</title>
 		<ClientRouter />
+		<script define:vars={{ production: import.meta.env.PROD }}>
+			if (production && 'serviceWorker' in navigator) {
+				navigator.serviceWorker.register('/sw.js').catch(console.error);
+			}
+		</script>
 	</head>
 	<body class="bg-gradient-to-br from-blue-800 via-sky-800 to-blue-800">
 		<slot />
