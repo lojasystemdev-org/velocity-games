@@ -9,9 +9,10 @@ const errorMessages: Record<DrawError, string> = {
   noPendingDraw: 'No hay un candidato pendiente.',
 };
 
-const panel = 'rounded-2xl border border-white/20 bg-white/10 p-5';
-const button = 'rounded-full bg-sky-700 px-4 py-2 font-semibold hover:bg-sky-600 disabled:cursor-not-allowed disabled:opacity-50';
-const textarea = 'mt-2 w-full rounded-xl border border-white/30 bg-slate-950/50 p-3 text-white';
+const panel = 'rounded-2xl border border-white/20 bg-slate-950/30 p-5 shadow-lg shadow-slate-950/15';
+const button = 'inline-flex items-center justify-center gap-2 rounded-full px-4 py-2 font-semibold focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white motion-safe:transition-colors disabled:cursor-not-allowed disabled:opacity-50';
+const primaryButton = `${button} bg-sky-700 enabled:hover:bg-sky-600`;
+const textarea = 'mt-2 w-full rounded-xl border border-white/30 bg-slate-950/50 p-3 text-white focus-visible:outline-2 focus-visible:outline-sky-300';
 
 export default function Sorteo() {
   const [state, setState] = useState<State | null>(null);
@@ -66,8 +67,14 @@ export default function Sorteo() {
 
   return (
     <main className="mx-auto max-w-4xl space-y-6 px-4 pb-12 pt-24 text-white">
-      <h1 className="text-4xl font-black md:text-5xl">Sorteo</h1>
-      {error && <p role="alert" className="text-red-200">{error}</p>}
+      <header className="flex items-center gap-4 rounded-3xl border border-sky-200/30 bg-gradient-to-br from-sky-950 via-blue-950 to-indigo-950 p-5 sm:p-7">
+        <span aria-hidden="true" className="grid size-14 shrink-0 place-items-center rounded-2xl bg-white/10 text-3xl">🎁</span>
+        <div>
+          <h1 className="text-4xl font-black md:text-5xl">Sorteo</h1>
+          <p className="mt-2 text-sky-100">Prepara las listas, elige un premio y confirma a la persona ganadora.</p>
+        </div>
+      </header>
+      {error && <p role="alert" className="rounded-xl border border-rose-300/30 bg-rose-950/70 px-4 py-3 text-rose-100">{error}</p>}
       {!state ? (!error && <p role="status">Cargando sorteo…</p>) : (
         <>
           <form onSubmit={handleLoad} className={panel}>
@@ -75,37 +82,37 @@ export default function Sorteo() {
               <legend className="text-xl font-bold">Cargar listas</legend>
               <p className="text-gray-300">Escribe un nombre por línea en cada lista.</p>
               <div className="grid gap-4 md:grid-cols-2">
-                <label>Participantes<textarea name="participants" rows={4} className={textarea} /></label>
-                <label>Premios<textarea name="prizes" rows={4} className={textarea} /></label>
+                <label><span aria-hidden="true" className="mr-2">👥</span>Participantes<textarea name="participants" rows={4} className={textarea} /></label>
+                <label><span aria-hidden="true" className="mr-2">🎁</span>Premios<textarea name="prizes" rows={4} className={textarea} /></label>
               </div>
-              <button type="submit" className={button}>Guardar participantes y premios</button>
+              <button type="submit" className={primaryButton}><span aria-hidden="true">✓</span>Guardar participantes y premios</button>
             </fieldset>
             <button
               type="button"
-              className={`${button} mt-4 bg-red-800 hover:bg-red-700`}
+              className={`${button} mt-4 border border-rose-300/40 bg-rose-950/70 enabled:hover:bg-rose-900`}
               disabled={!state.participants.length && !state.prizes.length}
               onClick={({ currentTarget }) => {
                 if (!window.confirm('¿Reiniciar el sorteo? Se borrarán las listas y resultados guardados en este dispositivo.')) return;
                 if (apply(createState('', ''), 'Sorteo reiniciado.')) currentTarget.form?.reset();
               }}
-            >Reiniciar sorteo</button>
+            ><span aria-hidden="true">↻</span>Reiniciar sorteo</button>
           </form>
 
-          <div role="status" aria-atomic="true">
+          <div role="status" aria-atomic="true" className={candidate && pendingPrize ? 'rounded-2xl border border-amber-300/40 bg-amber-950/75 p-4 text-amber-100' : notice ? 'rounded-xl border border-sky-300/30 bg-sky-950/75 px-4 py-3 text-sky-100' : 'sr-only'}>
             {candidate && pendingPrize ? (
-              <p className="text-lg">Candidato para <strong>{pendingPrize.name}</strong>: <strong>{candidate.name}</strong></p>
+              <p className="break-words text-lg"><span aria-hidden="true" className="mr-2">✨</span>Candidato para <strong>{pendingPrize.name}</strong>: <strong>{candidate.name}</strong></p>
             ) : notice}
           </div>
           {candidate && pendingPrize && (
             <div className="flex flex-wrap gap-3">
-              <button type="button" className={button} onClick={() => apply(confirm(state, true), `Ganador: ${candidate.name}.`)}>Presente</button>
-              <button type="button" className={button} onClick={() => apply(confirm(state, false), `${candidate.name} fue retirado del sorteo.`)}>Ausente</button>
+              <button type="button" className={`${button} bg-emerald-800 enabled:hover:bg-emerald-700`} onClick={() => apply(confirm(state, true), `Ganador: ${candidate.name}.`)}><span aria-hidden="true">✓</span>Presente</button>
+              <button type="button" className={`${button} border border-white/30 bg-slate-800 enabled:hover:bg-slate-700`} onClick={() => apply(confirm(state, false), `${candidate.name} fue retirado del sorteo.`)}><span aria-hidden="true">−</span>Ausente</button>
             </div>
           )}
 
           <div className="grid gap-4 md:grid-cols-2">
             <section className={panel}>
-              <h2 className="mb-3 text-xl font-bold">Participantes disponibles</h2>
+              <h2 className="mb-3 text-xl font-bold"><span aria-hidden="true" className="mr-2">👥</span>Participantes disponibles</h2>
               {state.participants.length ? (
                 <ul className="list-inside list-disc space-y-1 break-words">
                   {state.participants.map(entry => <li key={entry.id}>{entry.name}</li>)}
@@ -113,15 +120,15 @@ export default function Sorteo() {
               ) : <p>No quedan participantes para sortear.</p>}
             </section>
             <section className={panel}>
-              <h2 className="mb-3 text-xl font-bold">Premios cargados</h2>
+              <h2 className="mb-3 text-xl font-bold"><span aria-hidden="true" className="mr-2">🏆</span>Premios cargados</h2>
               {state.prizes.length ? (
                 <ul className="space-y-3">
                   {state.prizes.map(prize => (
-                    <li key={prize.id} className="flex flex-wrap items-center justify-between gap-2 break-words">
-                      <div className="min-w-0"><strong>{prize.name}</strong><p>{prize.winner === null ? 'Sin ganador' : `Ganador: ${prize.winner}`}</p></div>
-                      <button type="button" className={button} aria-label={`Sortear ${prize.name}`}
+                    <li key={prize.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/15 bg-white/5 p-3 break-words">
+                      <div className="min-w-0"><strong>{prize.name}</strong><p className={prize.winner === null ? 'text-slate-200' : 'font-semibold text-emerald-200'}>{prize.winner !== null && <span aria-hidden="true" className="mr-1">🏆</span>}{prize.winner === null ? 'Sin ganador' : `Ganador: ${prize.winner}`}</p></div>
+                      <button type="button" className={primaryButton} aria-label={`Sortear ${prize.name}`}
                         disabled={prize.winner !== null || !!pending || !state.participants.length}
-                        onClick={() => apply(draw(state, prize.id))}>Sortear</button>
+                        onClick={() => apply(draw(state, prize.id))}><span aria-hidden="true">🎲</span>Sortear</button>
                     </li>
                   ))}
                 </ul>
