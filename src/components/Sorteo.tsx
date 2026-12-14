@@ -78,8 +78,17 @@ export default function Sorteo() {
                 <label>Participantes<textarea name="participants" rows={4} className={textarea} /></label>
                 <label>Premios<textarea name="prizes" rows={4} className={textarea} /></label>
               </div>
-              <button type="submit" className={button}>Cargar</button>
+              <button type="submit" className={button}>Guardar participantes y premios</button>
             </fieldset>
+            <button
+              type="button"
+              className={`${button} mt-4 bg-red-800 hover:bg-red-700`}
+              disabled={!state.participants.length && !state.prizes.length}
+              onClick={({ currentTarget }) => {
+                if (!window.confirm('¿Reiniciar el sorteo? Se borrarán las listas y resultados guardados en este dispositivo.')) return;
+                if (apply(createState('', ''), 'Sorteo reiniciado.')) currentTarget.form?.reset();
+              }}
+            >Reiniciar sorteo</button>
           </form>
 
           <div role="status" aria-atomic="true">
