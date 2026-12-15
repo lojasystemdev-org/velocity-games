@@ -8,6 +8,13 @@
     --animate-glow: glow 1.6s ease-in-out infinite;
     --animate-drum: drum 0.12s ease-in-out infinite;
     --animate-confetti: confetti 2.8s cubic-bezier(0.25, 0.6, 0.5, 1) forwards;
+    --animate-bulb: bulb 1.2s steps(1) infinite;
+    --animate-bulb-fast: bulb 0.24s steps(1) infinite;
+
+    @keyframes bulb {
+        0%, 100% { opacity: 1; }
+        50% { opacity: 0.25; }
+    }
 
     @keyframes pop-in {
         0% { opacity: 0; transform: scale(0.6) translateY(12px); }
@@ -41,6 +48,7 @@
 
     @keyframes confetti {
         0% { opacity: 1; transform: translate3d(0, -10vh, 0) rotate(0deg); }
+        80% { opacity: 1; }
         100% { opacity: 0; transform: translate3d(var(--drift, 0px), 105vh, 0) rotate(var(--spin, 720deg)); }
     }
 }

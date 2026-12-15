@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { confirm, createState, draw, load, save, type DrawError, type State } from '@/lib/sorteo';
+import { easeOutQuart, indexAtPointer, segmentPath, targetRotation } from '@/lib/wheel';
 
 const errorMessages: Record<DrawError, string> = {
   prizeNotFound: 'No se encontró el premio.',
@@ -9,52 +10,93 @@ const errorMessages: Record<DrawError, string> = {
   noPendingDraw: 'No hay un candidato pendiente.',
 };
 
-const panel = 'rounded-3xl border border-white/15 bg-slate-950/40 p-5 shadow-xl shadow-indigo-950/30 backdrop-blur-md sm:p-6';
+const panel = 'rounded-3xl border border-white/15 bg-slate-950/50 p-5 shadow-xl backdrop-blur-md';
 const button = 'inline-flex items-center justify-center gap-2 rounded-full px-5 py-2.5 font-bold shadow-lg focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white motion-safe:transition-all motion-safe:duration-200 enabled:active:scale-95 disabled:cursor-not-allowed disabled:opacity-40';
-const primaryButton = `${button} bg-gradient-to-r from-fuchsia-600 to-violet-600 shadow-fuchsia-900/40 enabled:hover:from-fuchsia-500 enabled:hover:to-violet-500 enabled:hover:shadow-fuchsia-500/40`;
-const textarea = 'mt-2 w-full rounded-2xl border border-white/20 bg-slate-950/60 p-3 text-white placeholder:text-slate-500 focus-visible:border-fuchsia-400 focus-visible:outline-2 focus-visible:outline-fuchsia-400/60 motion-safe:transition-colors';
+const textarea = 'mt-2 w-full rounded-2xl border border-white/20 bg-slate-950/60 p-3 text-white placeholder:text-slate-500 focus-visible:border-amber-400 focus-visible:outline-2 focus-visible:outline-amber-400/60';
 
-// Rotating accent palette for participant chips and prize cards.
-const chipColors = [
-  'from-pink-500 to-rose-500',
-  'from-amber-400 to-orange-500',
-  'from-emerald-400 to-teal-500',
-  'from-sky-400 to-blue-500',
-  'from-violet-500 to-purple-600',
-  'from-lime-400 to-green-500',
-];
-const prizeAccents = ['border-l-pink-400', 'border-l-amber-400', 'border-l-emerald-400', 'border-l-sky-400', 'border-l-violet-400'];
-const confettiColors = ['#f472b6', '#fbbf24', '#34d399', '#38bdf8', '#a78bfa', '#fb7185'];
+const segmentColors = ['#e11d48', '#f59e0b', '#7c3aed', '#f97316', '#db2777', '#eab308'];
+const darkTextColors = new Set(['#f59e0b', '#eab308', '#f97316']);
+const confettiColors = ['#f43f5e', '#fbbf24', '#a855f7', '#fb923c', '#facc15', '#ffffff'];
 
-const rollDurationMs = 2600;
+const spinDurationMs = 9000;
+const spinTurns = 10;
+const wheelRadius = 480;
+const bulbCount = 28;
 
-type Rolling = { prizeName: string; name: string };
+type Celebration = { name: string; prize: string };
 type ConfettiPiece = { id: number; left: number; delay: number; drift: number; spin: number; color: string; size: number; round: boolean };
 
 function prefersReducedMotion() {
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
+function shortName(name: string) {
+  return name.length > 18 ? `${name.slice(0, 17)}…` : name;
+}
+
 function makeConfetti(): ConfettiPiece[] {
-  return Array.from({ length: 90 }, (_, id) => ({
+  return Array.from({ length: 160 }, (_, id) => ({
     id,
     left: Math.random() * 100,
-    delay: Math.random() * 0.6,
-    drift: (Math.random() - 0.5) * 240,
-    spin: (Math.random() > 0.5 ? 1 : -1) * (360 + Math.random() * 720),
+    delay: Math.random() * 1.2,
+    drift: (Math.random() - 0.5) * 300,
+    spin: (Math.random() > 0.5 ? 1 : -1) * (360 + Math.random() * 900),
     color: confettiColors[id % confettiColors.length],
-    size: 6 + Math.random() * 8,
+    size: 7 + Math.random() * 9,
     round: Math.random() > 0.6,
   }));
+}
+
+// Small Web Audio synth: no audio files needed.
+function useSound() {
+  const context = useRef<AudioContext | null>(null);
+  const [muted, setMuted] = useState(false);
+
+  function audio() {
+    if (muted) return null;
+    context.current ??= new AudioContext();
+    if (context.current.state === 'suspended') void context.current.resume();
+    return context.current;
+  }
+
+  function tone(frequency: number, start: number, duration: number, type: OscillatorType, volume: number) {
+    const ctx = audio();
+    if (!ctx) return;
+    const oscillator = ctx.createOscillator();
+    const gain = ctx.createGain();
+    oscillator.type = type;
+    oscillator.frequency.value = frequency;
+    gain.gain.setValueAtTime(volume, ctx.currentTime + start);
+    gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + start + duration);
+    oscillator.connect(gain).connect(ctx.destination);
+    oscillator.start(ctx.currentTime + start);
+    oscillator.stop(ctx.currentTime + start + duration);
+  }
+
+  return {
+    muted,
+    setMuted,
+    unlock: () => audio(),
+    tick: () => tone(1400, 0, 0.04, 'square', 0.04),
+    reveal: () => [523, 659, 784].forEach((f, i) => tone(f, i * 0.09, 0.25, 'triangle', 0.15)),
+    fanfare: () => [523, 659, 784, 1047, 784, 1047].forEach((f, i) => tone(f, i * 0.13, i === 5 ? 0.9 : 0.22, 'triangle', 0.18)),
+  };
 }
 
 export default function Sorteo() {
   const [state, setState] = useState<State | null>(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
-  const [rolling, setRolling] = useState<Rolling | null>(null);
+  const [selectedPrizeId, setSelectedPrizeId] = useState('');
+  const [spinning, setSpinning] = useState(false);
+  const [celebration, setCelebration] = useState<Celebration | null>(null);
   const [confetti, setConfetti] = useState<ConfettiPiece[]>([]);
-  const timers = useRef<number[]>([]);
+  const rotation = useRef(0);
+  const wheelRef = useRef<SVGGElement>(null);
+  const pointerRef = useRef<SVGGElement>(null);
+  const nameRef = useRef<HTMLSpanElement>(null);
+  const frameRef = useRef(0);
+  const sound = useSound();
 
   useEffect(() => {
     try {
@@ -62,12 +104,23 @@ export default function Sorteo() {
     } catch {
       setError('No se pudo leer el sorteo guardado en este navegador.');
     }
-    return () => timers.current.forEach(id => window.clearTimeout(id));
+    return () => cancelAnimationFrame(frameRef.current);
   }, []);
 
-  function later(fn: () => void, ms: number) {
-    timers.current.push(window.setTimeout(fn, ms));
-  }
+  const participants = state?.participants ?? [];
+  const prizes = state?.prizes ?? [];
+  const pending = state?.pending;
+  const candidate = participants.find(entry => entry.id === pending?.participantId);
+  const pendingPrize = prizes.find(entry => entry.id === pending?.prizeId);
+  const activePrize = prizes.find(prize => prize.id === selectedPrizeId && prize.winner === null) ?? prizes.find(prize => prize.winner === null);
+  const awarded = prizes.filter(prize => prize.winner !== null);
+  const canSpin = !!state && !spinning && !pending && !celebration && !!activePrize && participants.length > 0;
+
+  // The marquee text is written imperatively while spinning; otherwise it shows the resting message.
+  useEffect(() => {
+    if (spinning || !nameRef.current) return;
+    nameRef.current.textContent = candidate?.name ?? (participants.length ? '¿Quién ganará?' : 'Carga los participantes');
+  }, [spinning, candidate, participants.length]);
 
   function apply(result: ReturnType<typeof draw>, message = '') {
     setNotice('');
@@ -87,40 +140,72 @@ export default function Sorteo() {
     }
   }
 
-  function handleDraw(current: State, prizeId: string, prizeName: string) {
-    const result = draw(current, prizeId);
-    if ('error' in result || prefersReducedMotion()) {
+  function setRotation(degrees: number) {
+    rotation.current = degrees;
+    wheelRef.current?.setAttribute('transform', `rotate(${degrees})`);
+  }
+
+  function spin() {
+    if (!state || !canSpin || !activePrize) return;
+    const result = draw(state, activePrize.id);
+    if ('error' in result || !result.pending) {
       apply(result);
       return;
     }
-    // The winner is already decided; the drum roll only builds suspense before it is saved.
-    const names = current.participants.map(entry => entry.name);
-    const start = performance.now();
-    const tick = () => {
-      const elapsed = performance.now() - start;
-      if (elapsed >= rollDurationMs) {
-        setRolling(null);
-        apply(result);
-        return;
-      }
-      setRolling({ prizeName, name: names[Math.floor(Math.random() * names.length)] });
-      // Ease out: ticks get slower as the roll approaches its end.
-      later(tick, 50 + (elapsed / rollDurationMs) ** 2 * 300);
-    };
+    sound.unlock();
+    const count = state.participants.length;
+    const winnerIndex = state.participants.findIndex(entry => entry.id === result.pending?.participantId);
+    const from = rotation.current;
+    // A random stop inside the segment avoids always landing dead center.
+    const to = targetRotation(from, winnerIndex, count, spinTurns, Math.random() * 0.7 - 0.35);
+    const names = state.participants.map(entry => entry.name);
+
+    if (prefersReducedMotion()) {
+      setRotation(to);
+      if (apply(result)) sound.reveal();
+      return;
+    }
+
+    setSpinning(true);
     setNotice('');
     setError('');
-    tick();
+    const start = performance.now();
+    let lastIndex = -1;
+    const frame = (now: number) => {
+      const progress = Math.min(1, (now - start) / spinDurationMs);
+      const current = from + (to - from) * easeOutQuart(progress);
+      setRotation(current);
+      const index = indexAtPointer(current, count);
+      if (index !== lastIndex) {
+        lastIndex = index;
+        if (nameRef.current) nameRef.current.textContent = names[index];
+        sound.tick();
+        pointerRef.current?.animate([{ transform: 'rotate(-28deg)' }, { transform: 'rotate(0deg)' }], { duration: 140, easing: 'ease-out' });
+      }
+      if (progress < 1) {
+        frameRef.current = requestAnimationFrame(frame);
+        return;
+      }
+      setSpinning(false);
+      if (apply(result)) sound.reveal();
+    };
+    frameRef.current = requestAnimationFrame(frame);
   }
 
-  function celebrate() {
-    if (prefersReducedMotion()) return;
-    setConfetti(makeConfetti());
-    later(() => setConfetti([]), 3600);
+  function handlePresent() {
+    if (!state || !candidate || !pendingPrize) return;
+    if (!apply(confirm(state, true), `¡${candidate.name} ganó ${pendingPrize.name}!`)) return;
+    setCelebration({ name: candidate.name, prize: pendingPrize.name });
+    sound.fanfare();
+    if (!prefersReducedMotion()) {
+      setConfetti(makeConfetti());
+      window.setTimeout(() => setConfetti([]), 5000);
+    }
   }
 
   function handleLoad(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!state || state.pending || rolling) return;
+    if (!state || state.pending || spinning) return;
     const form = event.currentTarget;
     const data = new FormData(form);
     const next = createState(String(data.get('participants')), String(data.get('prizes')));
@@ -134,200 +219,239 @@ export default function Sorteo() {
     if (apply(next, 'Listas cargadas.')) form.reset();
   }
 
-  const pending = state?.pending;
-  const candidate = state?.participants.find(entry => entry.id === pending?.participantId);
-  const pendingPrize = state?.prizes.find(entry => entry.id === pending?.prizeId);
-  const awarded = state?.prizes.filter(prize => prize.winner !== null).length ?? 0;
-  const totalPrizes = state?.prizes.length ?? 0;
-  const progress = totalPrizes ? Math.round((awarded / totalPrizes) * 100) : 0;
-  const busy = !!pending || !!rolling;
+  // Space bar spins, so the presenter can drive the show from a clicker or keyboard.
+  useEffect(() => {
+    function onKey(event: KeyboardEvent) {
+      if (event.code !== 'Space' || event.repeat) return;
+      const target = event.target as HTMLElement;
+      if (target.closest('textarea, input, button, select, summary')) return;
+      event.preventDefault();
+      spin();
+    }
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
+
+  function toggleFullscreen() {
+    if (document.fullscreenElement) void document.exitFullscreen();
+    else void document.documentElement.requestFullscreen().catch(() => setError('El navegador no permitió la pantalla completa.'));
+  }
+
+  const segmentSize = 360 / Math.max(participants.length, 1);
+  const fontSize = Math.max(9, Math.min(30, segmentSize * 4.6));
 
   return (
-    <main className="relative mx-auto max-w-5xl space-y-6 px-4 pb-16 pt-24 text-white">
+    <div className="min-h-dvh bg-[radial-gradient(ellipse_at_top,#7c1d4f_0%,#3b0a45_40%,#0f0524_100%)] text-white">
       {confetti.length > 0 && (
-        <div aria-hidden="true" className="pointer-events-none fixed inset-0 z-50 overflow-hidden">
+        <div aria-hidden="true" className="pointer-events-none fixed inset-0 z-[60] overflow-hidden">
           {confetti.map(piece => (
-            <span
-              key={piece.id}
+            <span key={piece.id}
               className={`absolute top-0 animate-confetti ${piece.round ? 'rounded-full' : 'rounded-sm'}`}
               style={{
-                left: `${piece.left}%`,
-                width: piece.size,
-                height: piece.round ? piece.size : piece.size * 0.45,
-                backgroundColor: piece.color,
-                animationDelay: `${piece.delay}s`,
-                ['--drift' as string]: `${piece.drift}px`,
-                ['--spin' as string]: `${piece.spin}deg`,
-              }}
-            />
+                left: `${piece.left}%`, width: piece.size, height: piece.round ? piece.size : piece.size * 0.45,
+                backgroundColor: piece.color, animationDelay: `${piece.delay}s`,
+                ['--drift' as string]: `${piece.drift}px`, ['--spin' as string]: `${piece.spin}deg`,
+              }} />
           ))}
         </div>
       )}
 
-      <header className="relative overflow-hidden rounded-[2rem] border border-white/20 bg-gradient-to-r from-fuchsia-700 via-violet-700 to-indigo-700 bg-[length:200%_100%] p-6 shadow-2xl shadow-fuchsia-950/40 motion-safe:animate-shimmer sm:p-8">
-        <div aria-hidden="true" className="pointer-events-none absolute -right-10 -top-10 size-48 rounded-full bg-amber-300/20 blur-3xl" />
-        <div aria-hidden="true" className="pointer-events-none absolute -bottom-16 left-1/3 size-56 rounded-full bg-pink-400/20 blur-3xl" />
-        <div className="relative flex items-center gap-5">
-          <span aria-hidden="true" className="grid size-16 shrink-0 place-items-center rounded-2xl bg-white/15 text-4xl shadow-inner motion-safe:animate-float sm:size-20 sm:text-5xl">🎁</span>
-          <div>
-            <h1 className="text-4xl font-black tracking-tight drop-shadow md:text-6xl">
-              Gran <span className="bg-gradient-to-r from-amber-200 via-yellow-300 to-amber-400 bg-clip-text text-transparent">Sorteo</span>
-            </h1>
-            <p className="mt-2 text-fuchsia-100">Prepara las listas, elige un premio y confirma a la persona ganadora.</p>
+      <main className="mx-auto max-w-7xl px-4 pb-16 pt-20">
+        <header className="mb-4 flex flex-wrap items-center justify-center gap-3 text-center">
+          <h1 className="bg-gradient-to-b from-yellow-200 via-amber-400 to-orange-600 bg-clip-text text-5xl font-black uppercase tracking-tight text-transparent drop-shadow-[0_4px_0_rgba(0,0,0,0.35)] md:text-7xl">
+            Gran Sorteo
+          </h1>
+          <div className="flex gap-2">
+            <button type="button" onClick={() => sound.setMuted(!sound.muted)} aria-pressed={sound.muted}
+              className={`${button} bg-white/10 px-3 shadow-none enabled:hover:bg-white/20`} aria-label={sound.muted ? 'Activar sonido' : 'Silenciar'}>
+              <span aria-hidden="true">{sound.muted ? '🔇' : '🔊'}</span>
+            </button>
+            <button type="button" onClick={toggleFullscreen} className={`${button} bg-white/10 px-3 shadow-none enabled:hover:bg-white/20`} aria-label="Pantalla completa">
+              <span aria-hidden="true">⛶</span>
+            </button>
           </div>
-        </div>
+        </header>
 
-        {state && totalPrizes > 0 && (
-          <div className="relative mt-6 grid gap-3 sm:grid-cols-3">
-            <Stat icon="👥" label="Participantes en juego" value={state.participants.length} />
-            <Stat icon="🏆" label="Premios entregados" value={`${awarded} / ${totalPrizes}`} />
-            <div className="rounded-2xl bg-white/10 p-3">
-              <p className="text-sm text-fuchsia-100">Progreso del sorteo</p>
-              <div className="mt-2 h-3 overflow-hidden rounded-full bg-slate-950/40" role="progressbar" aria-valuenow={progress} aria-valuemin={0} aria-valuemax={100} aria-label="Progreso del sorteo">
-                <div className="h-full rounded-full bg-gradient-to-r from-amber-300 to-emerald-400 motion-safe:transition-all motion-safe:duration-700" style={{ width: `${progress}%` }} />
+        {error && <p role="alert" className="mx-auto mb-4 max-w-3xl animate-fade-up rounded-2xl border border-rose-300/40 bg-rose-950/80 px-4 py-3 text-center text-rose-100">{error}</p>}
+        <p role="status" className="sr-only">{notice}</p>
+
+        {!state ? (!error && <p className="text-center text-lg motion-safe:animate-pulse">Cargando sorteo…</p>) : (
+          <div className="grid items-start gap-6 lg:grid-cols-[1fr_320px]">
+            <section aria-label="Ruleta" className="flex flex-col items-center">
+              {/* Marquee: the name under the pointer, big enough for a projector. */}
+              <div className="relative mb-4 w-full max-w-2xl rounded-2xl border-4 border-amber-400 bg-gradient-to-b from-red-700 to-red-900 px-4 py-3 text-center shadow-[0_0_40px_rgba(251,191,36,0.45)]">
+                <p className="text-xs font-bold uppercase tracking-[0.35em] text-amber-200">
+                  {activePrize ? <>Jugando por: <span className="text-white">{activePrize.name}</span></> : prizes.length ? 'Todos los premios fueron entregados' : 'Sin premios cargados'}
+                </p>
+                <span ref={nameRef} aria-live="off" className="block truncate pb-1 text-4xl font-black leading-tight text-white drop-shadow md:text-6xl" />
               </div>
-              <p className="mt-1 text-right text-sm font-bold">{progress}%</p>
-            </div>
-          </div>
-        )}
-      </header>
 
-      {error && <p role="alert" className="animate-fade-up rounded-2xl border border-rose-300/40 bg-rose-950/80 px-4 py-3 text-rose-100"><span aria-hidden="true" className="mr-2">⚠️</span>{error}</p>}
+              <div className="relative aspect-square w-[min(92vw,62vh)]">
+                <div aria-hidden="true" className="absolute inset-[6%] rounded-full bg-amber-400/30 blur-3xl motion-safe:animate-pulse" />
+                <svg viewBox="-560 -560 1120 1120" className="relative size-full drop-shadow-[0_20px_40px_rgba(0,0,0,0.6)]" role="img"
+                  aria-label={`Ruleta con ${participants.length} participantes`}>
+                  <defs>
+                    <radialGradient id="hub" cx="40%" cy="35%">
+                      <stop offset="0%" stopColor="#fef3c7" />
+                      <stop offset="60%" stopColor="#f59e0b" />
+                      <stop offset="100%" stopColor="#b45309" />
+                    </radialGradient>
+                    <linearGradient id="rim" x1="0" y1="0" x2="1" y2="1">
+                      <stop offset="0%" stopColor="#fde68a" />
+                      <stop offset="50%" stopColor="#d97706" />
+                      <stop offset="100%" stopColor="#fde68a" />
+                    </linearGradient>
+                  </defs>
 
-      {!state ? (!error && <p role="status" className="text-center text-lg motion-safe:animate-pulse">Cargando sorteo…</p>) : (
-        <>
-          {rolling && (
-            <section aria-live="off" className="animate-pop-in overflow-hidden rounded-[2rem] border-2 border-fuchsia-300/50 bg-gradient-to-br from-violet-900 via-fuchsia-900 to-indigo-900 p-8 text-center shadow-2xl shadow-fuchsia-900/50">
-              <p className="text-sm font-bold uppercase tracking-[0.3em] text-fuchsia-200">Sorteando <span aria-hidden="true">🥁</span></p>
-              <p className="mt-1 text-lg text-fuchsia-100">{rolling.prizeName}</p>
-              <p className="mt-6 break-words text-4xl font-black text-white drop-shadow-lg motion-safe:animate-drum md:text-6xl">{rolling.name}</p>
-            </section>
-          )}
-
-          {!rolling && (
-            <div role="status" aria-atomic="true">
-              {candidate && pendingPrize ? (
-                <section className="animate-pop-in relative overflow-hidden rounded-[2rem] border-2 border-amber-300/70 bg-gradient-to-br from-amber-500 via-orange-500 to-pink-600 p-8 text-center shadow-2xl motion-safe:animate-glow">
-                  <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_top,rgba(255,255,255,0.35),transparent_60%)]" />
-                  <p className="relative text-sm font-bold uppercase tracking-[0.3em] text-amber-50">¡Tenemos candidato! <span aria-hidden="true">✨</span></p>
-                  <p className="relative mt-1 text-lg text-amber-50">Para <strong>{pendingPrize.name}</strong></p>
-                  <p className="relative mt-4 break-words text-4xl font-black text-white drop-shadow-lg md:text-6xl">{candidate.name}</p>
-                  <p className="relative mt-4 text-amber-50">¿Está presente?</p>
-                  <div className="relative mt-4 flex flex-wrap justify-center gap-3">
-                    <button type="button" className={`${button} bg-emerald-600 text-lg shadow-emerald-950/40 enabled:hover:scale-105 enabled:hover:bg-emerald-500`}
-                      onClick={() => { if (apply(confirm(state, true), `🎉 ¡${candidate.name} ganó ${pendingPrize.name}!`)) celebrate(); }}>
-                      <span aria-hidden="true">✓</span>Presente
-                    </button>
-                    <button type="button" className={`${button} border border-white/40 bg-slate-900/70 text-lg enabled:hover:bg-slate-800`}
-                      onClick={() => apply(confirm(state, false), `${candidate.name} fue retirado del sorteo.`)}>
-                      <span aria-hidden="true">−</span>Ausente
-                    </button>
-                  </div>
-                </section>
-              ) : notice ? (
-                <p key={notice} className="animate-fade-up rounded-2xl border border-emerald-300/40 bg-emerald-950/70 px-4 py-3 text-center text-lg font-semibold text-emerald-100">{notice}</p>
-              ) : null}
-            </div>
-          )}
-
-          <div className="grid gap-6 md:grid-cols-5">
-            <section className={`${panel} md:col-span-3`}>
-              <h2 className="mb-4 flex items-center gap-2 text-2xl font-black"><span aria-hidden="true">🏆</span>Premios</h2>
-              {state.prizes.length ? (
-                <ul className="space-y-3">
-                  {state.prizes.map((prize, index) => {
-                    const won = prize.winner !== null;
-                    const isPending = prize.id === pending?.prizeId;
+                  <circle r={wheelRadius + 50} fill="#7f1d1d" stroke="url(#rim)" strokeWidth="16" />
+                  {Array.from({ length: bulbCount }, (_, i) => {
+                    const angle = (i / bulbCount) * Math.PI * 2;
                     return (
-                      <li key={prize.id} style={{ animationDelay: `${index * 60}ms` }}
-                        className={`animate-fade-up flex flex-wrap items-center justify-between gap-3 break-words rounded-2xl border border-l-4 p-4 motion-safe:transition-all ${
-                          won ? 'border-amber-300/50 border-l-amber-300 bg-gradient-to-r from-amber-500/25 to-transparent'
-                            : isPending ? 'border-fuchsia-300/60 border-l-fuchsia-300 bg-fuchsia-500/20'
-                            : `border-white/10 ${prizeAccents[index % prizeAccents.length]} bg-white/5 hover:bg-white/10`}`}>
-                        <div className="min-w-0">
-                          <strong className="text-lg">{prize.name}</strong>
-                          <p className={won ? 'font-bold text-amber-200' : 'text-slate-300'}>
-                            {won ? <><span aria-hidden="true" className="mr-1">🥇</span>Ganador: {prize.winner}</> : isPending ? 'Esperando confirmación…' : 'Sin ganador'}
-                          </p>
-                        </div>
-                        {won ? (
-                          <span className="rounded-full bg-amber-300 px-3 py-1 text-sm font-black text-amber-950">Entregado</span>
-                        ) : (
-                          <button type="button" className={`${primaryButton} enabled:hover:scale-105`} aria-label={`Sortear ${prize.name}`}
-                            disabled={busy || !state.participants.length}
-                            onClick={() => handleDraw(state, prize.id, prize.name)}>
-                            <span aria-hidden="true">🎲</span>Sortear
-                          </button>
-                        )}
-                      </li>
+                      <circle key={i} cx={(wheelRadius + 30) * Math.sin(angle)} cy={-(wheelRadius + 30) * Math.cos(angle)} r="10"
+                        fill="#fef9c3" className={spinning ? 'animate-bulb-fast' : 'animate-bulb'} style={{ animationDelay: i % 2 ? '0s' : spinning ? '0.12s' : '0.6s' }} />
                     );
                   })}
-                </ul>
-              ) : <EmptyHint icon="🎀" text="No hay premios cargados." />}
-            </section>
 
-            <section className={`${panel} md:col-span-2`}>
-              <h2 className="mb-4 flex items-center gap-2 text-2xl font-black">
-                <span aria-hidden="true">👥</span>Participantes
-                <span className="ml-auto rounded-full bg-white/15 px-3 py-0.5 text-base">{state.participants.length}</span>
-              </h2>
-              {state.participants.length ? (
-                <ul className="flex flex-wrap gap-2">
-                  {state.participants.map((entry, index) => (
-                    <li key={entry.id} style={{ animationDelay: `${Math.min(index, 20) * 30}ms` }}
-                      className={`animate-pop-in max-w-full break-words rounded-full bg-gradient-to-r px-3 py-1 text-sm font-bold text-slate-950 shadow ${chipColors[index % chipColors.length]} ${
-                        entry.id === pending?.participantId ? 'ring-4 ring-amber-200' : ''}`}>
-                      {entry.name}
-                    </li>
-                  ))}
-                </ul>
-              ) : <EmptyHint icon="🙈" text="No quedan participantes para sortear." />}
-            </section>
-          </div>
+                  <g ref={wheelRef} transform={`rotate(${rotation.current})`}>
+                    {participants.length ? participants.map((entry, i) => {
+                      const color = segmentColors[i % segmentColors.length];
+                      return (
+                        <g key={entry.id}>
+                          <path d={segmentPath(i, participants.length, wheelRadius)} fill={participants.length === 1 ? segmentColors[0] : color} stroke="#fde68a" strokeWidth="1.5" />
+                          <text transform={`rotate(${(i + 0.5) * segmentSize}) translate(0 ${-wheelRadius + 18}) rotate(90)`}
+                            fontSize={fontSize} fontWeight="800" dominantBaseline="middle"
+                            fill={darkTextColors.has(color) ? '#3b0764' : '#ffffff'}>
+                            {shortName(entry.name)}
+                          </text>
+                        </g>
+                      );
+                    }) : <circle r={wheelRadius} fill="#3b0764" />}
+                  </g>
 
-          <form onSubmit={handleLoad} className={panel}>
-            <fieldset disabled={busy} className="space-y-4 disabled:opacity-60">
-              <legend className="flex items-center gap-2 text-2xl font-black"><span aria-hidden="true">📝</span>Cargar listas</legend>
-              <p className="text-slate-300">Escribe un nombre por línea en cada lista.</p>
-              <div className="grid gap-4 md:grid-cols-2">
-                <label className="font-semibold"><span aria-hidden="true" className="mr-2">👥</span>Participantes<textarea name="participants" rows={5} placeholder={'Ana\nLuis\nMaría'} className={textarea} /></label>
-                <label className="font-semibold"><span aria-hidden="true" className="mr-2">🎁</span>Premios<textarea name="prizes" rows={5} placeholder={'Auriculares\nTaza\nGift card'} className={textarea} /></label>
+                  <circle r="92" fill="url(#hub)" stroke="#fde68a" strokeWidth="8" />
+
+                  {/* Pointer, pivoting from its top so it kicks on every tick. */}
+                  <g transform={`translate(0 ${-wheelRadius - 62})`}>
+                    <g ref={pointerRef} style={{ transformOrigin: '50% 15%', transformBox: 'fill-box' }}>
+                      <path d="M-34 -10 L34 -10 L0 78 Z" fill="#dc2626" stroke="#fde68a" strokeWidth="7" strokeLinejoin="round" />
+                      <circle r="14" fill="#fde68a" />
+                    </g>
+                  </g>
+                </svg>
+
+                <button type="button" onClick={spin} disabled={!canSpin}
+                  className="absolute left-1/2 top-1/2 grid size-[17%] -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full bg-gradient-to-b from-red-500 to-red-800 text-[clamp(0.9rem,2.6vw,1.8rem)] font-black uppercase text-white shadow-[0_6px_0_#7f1d1d,0_0_30px_rgba(239,68,68,0.7)] ring-4 ring-amber-300 focus-visible:outline-4 focus-visible:outline-offset-4 focus-visible:outline-white enabled:hover:scale-105 enabled:active:scale-95 disabled:cursor-not-allowed disabled:grayscale-[0.6] motion-safe:transition-transform">
+                  {spinning ? '…' : 'Girar'}
+                </button>
               </div>
-              <button type="submit" className={primaryButton}><span aria-hidden="true">✓</span>Guardar participantes y premios</button>
-            </fieldset>
-            <button
-              type="button"
-              className={`${button} mt-4 border border-rose-300/40 bg-rose-950/70 shadow-none enabled:hover:bg-rose-900`}
-              disabled={!!rolling || (!state.participants.length && !state.prizes.length)}
-              onClick={({ currentTarget }) => {
-                if (!window.confirm('¿Reiniciar el sorteo? Se borrarán las listas y resultados guardados en este dispositivo.')) return;
-                if (apply(createState('', ''), 'Sorteo reiniciado.')) currentTarget.form?.reset();
-              }}
-            ><span aria-hidden="true">↻</span>Reiniciar sorteo</button>
-          </form>
-        </>
-      )}
-    </main>
-  );
-}
 
-function Stat({ icon, label, value }: { icon: string; label: string; value: number | string }) {
-  return (
-    <div className="flex items-center gap-3 rounded-2xl bg-white/10 p-3">
-      <span aria-hidden="true" className="text-3xl">{icon}</span>
-      <div>
-        <p className="text-sm text-fuchsia-100">{label}</p>
-        <p key={String(value)} className="animate-pop-in text-2xl font-black">{value}</p>
-      </div>
+              <p className="mt-4 text-center text-sm text-fuchsia-200">
+                {participants.length} participantes en la ruleta · pulsa <kbd className="rounded bg-white/15 px-1.5 py-0.5 font-mono">Espacio</kbd> o el botón central para girar
+              </p>
+            </section>
+
+            <aside className="space-y-4">
+              <section className={panel}>
+                <h2 className="mb-3 flex items-center gap-2 text-xl font-black"><span aria-hidden="true">🎁</span>Premios</h2>
+                {prizes.length ? (
+                  <ul className="space-y-2">
+                    {prizes.map(prize => {
+                      const won = prize.winner !== null;
+                      const active = prize.id === activePrize?.id;
+                      return (
+                        <li key={prize.id}>
+                          <button type="button" disabled={won || spinning || !!pending} onClick={() => setSelectedPrizeId(prize.id)} aria-pressed={active}
+                            className={`w-full rounded-2xl border-2 p-3 text-left motion-safe:transition-all ${
+                              won ? 'border-emerald-400/40 bg-emerald-900/40' : active ? 'border-amber-300 bg-amber-500/25 shadow-[0_0_20px_rgba(251,191,36,0.4)]' : 'border-white/10 bg-white/5 enabled:hover:border-white/30'} disabled:cursor-default`}>
+                            <strong className="block break-words">{prize.name}</strong>
+                            <span className={`text-sm ${won ? 'font-bold text-emerald-300' : 'text-slate-300'}`}>
+                              {won ? `🏆 ${prize.winner}` : active ? '▶ Siguiente en sortear' : 'Pendiente'}
+                            </span>
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                ) : <p className="text-slate-300">No hay premios cargados.</p>}
+              </section>
+
+              {awarded.length > 0 && (
+                <section className={panel}>
+                  <h2 className="mb-3 flex items-center gap-2 text-xl font-black"><span aria-hidden="true">🏆</span>Ganadores</h2>
+                  <ol className="space-y-1">
+                    {awarded.map(prize => (
+                      <li key={prize.id} className="animate-fade-up break-words"><strong className="text-amber-300">{prize.winner}</strong> · {prize.name}</li>
+                    ))}
+                  </ol>
+                </section>
+              )}
+
+              <details className={panel} open={!prizes.length}>
+                <summary className="cursor-pointer text-xl font-black"><span aria-hidden="true" className="mr-2">⚙️</span>Configurar listas</summary>
+                <form onSubmit={handleLoad} className="mt-4">
+                  <fieldset disabled={!!pending || spinning} className="space-y-3 disabled:opacity-60">
+                    <legend className="sr-only">Cargar listas</legend>
+                    <p className="text-sm text-slate-300">Escribe un nombre por línea en cada lista.</p>
+                    <label className="block font-semibold">Participantes<textarea name="participants" rows={6} placeholder={'Ana\nLuis\nMaría'} className={textarea} /></label>
+                    <label className="block font-semibold">Premios<textarea name="prizes" rows={4} placeholder={'Televisor\nAuriculares'} className={textarea} /></label>
+                    <button type="submit" className={`${button} w-full bg-gradient-to-r from-amber-500 to-orange-600 enabled:hover:brightness-110`}>Guardar participantes y premios</button>
+                  </fieldset>
+                  <button type="button"
+                    className={`${button} mt-3 w-full border border-rose-300/40 bg-rose-950/70 shadow-none enabled:hover:bg-rose-900`}
+                    disabled={spinning || (!participants.length && !prizes.length)}
+                    onClick={({ currentTarget }) => {
+                      if (!window.confirm('¿Reiniciar el sorteo? Se borrarán las listas y resultados guardados en este dispositivo.')) return;
+                      setCelebration(null);
+                      if (apply(createState('', ''), 'Sorteo reiniciado.')) currentTarget.form?.reset();
+                    }}>
+                    <span aria-hidden="true">↻</span>Reiniciar sorteo
+                  </button>
+                  {notice && <p className="mt-3 text-center text-sm text-emerald-300">{notice}</p>}
+                </form>
+              </details>
+            </aside>
+          </div>
+        )}
+      </main>
+
+      {state && !spinning && (candidate && pendingPrize ? (
+        <Stage label="Candidato del sorteo">
+          <p className="text-lg font-bold uppercase tracking-[0.35em] text-amber-200">La ruleta eligió a…</p>
+          <p className="my-4 break-words text-6xl font-black text-white drop-shadow-[0_6px_0_rgba(0,0,0,0.4)] md:text-8xl">{candidate.name}</p>
+          <p className="text-xl text-amber-100">para <strong className="text-white">{pendingPrize.name}</strong></p>
+          <p className="mt-6 text-2xl font-bold">¿Está presente?</p>
+          <div className="mt-5 flex flex-wrap justify-center gap-4">
+            <button type="button" onClick={handlePresent} className={`${button} bg-emerald-500 px-8 py-4 text-2xl text-emerald-950 enabled:hover:scale-105 enabled:hover:bg-emerald-400`}>
+              <span aria-hidden="true">✓</span>Presente
+            </button>
+            <button type="button" onClick={() => apply(confirm(state, false), `${candidate.name} fue retirado del sorteo.`)}
+              className={`${button} border-2 border-white/50 bg-slate-900/80 px-8 py-4 text-2xl enabled:hover:bg-slate-800`}>
+              <span aria-hidden="true">✗</span>Ausente
+            </button>
+          </div>
+          <p className="mt-4 text-sm text-slate-300">Si está ausente, sale de la ruleta y se vuelve a girar por el mismo premio.</p>
+        </Stage>
+      ) : celebration && (
+        <Stage label="Ganador del sorteo">
+          <p className="text-2xl font-black uppercase tracking-[0.3em] text-amber-300 motion-safe:animate-bounce">¡Felicidades!</p>
+          <p className="my-4 break-words text-6xl font-black text-white drop-shadow-[0_6px_0_rgba(0,0,0,0.4)] md:text-8xl">{celebration.name}</p>
+          <p className="text-2xl text-amber-100">ganó <strong className="text-white">{celebration.prize}</strong> <span aria-hidden="true">🎉</span></p>
+          <button type="button" autoFocus onClick={() => setCelebration(null)} className={`${button} mt-8 bg-gradient-to-r from-amber-400 to-orange-500 px-8 py-4 text-2xl text-red-950 enabled:hover:scale-105`}>
+            Continuar
+          </button>
+        </Stage>
+      ))}
     </div>
   );
 }
 
-function EmptyHint({ icon, text }: { icon: string; text: string }) {
+function Stage({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="grid place-items-center gap-2 rounded-2xl border border-dashed border-white/20 p-6 text-center text-slate-300">
-      <span aria-hidden="true" className="text-4xl">{icon}</span>
-      <p>{text}</p>
+    <div role="dialog" aria-modal="true" aria-label={label} className="fixed inset-0 z-50 grid place-items-center overflow-hidden bg-black/80 p-4 backdrop-blur-sm">
+      <div aria-hidden="true" className="absolute left-1/2 top-1/2 size-[180vmax] -translate-x-1/2 -translate-y-1/2 bg-[repeating-conic-gradient(rgba(251,191,36,0.16)_0deg_10deg,transparent_10deg_20deg)] motion-safe:animate-[spin_30s_linear_infinite]" />
+      <div className="relative w-full max-w-3xl animate-pop-in rounded-[2.5rem] border-4 border-amber-300 bg-gradient-to-b from-red-600 via-rose-700 to-purple-900 p-8 text-center text-white shadow-[0_0_80px_rgba(251,191,36,0.55)] md:p-12">
+        {children}
+      </div>
     </div>
   );
 }
