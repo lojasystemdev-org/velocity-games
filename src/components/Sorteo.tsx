@@ -428,8 +428,12 @@ export default function Sorteo() {
               className={`${button} border-2 border-white/50 bg-slate-900/80 px-8 py-4 text-2xl enabled:hover:bg-slate-800`}>
               <span aria-hidden="true">✗</span>Ausente
             </button>
+            <button type="button" onClick={() => apply(confirm(state, false), `${candidate.name} fue eliminado del sorteo.`)}
+              className={`${button} border-2 border-amber-300/60 bg-amber-950/80 px-8 py-4 text-2xl enabled:hover:bg-amber-900`}>
+              <span aria-hidden="true">🗑</span>Eliminar
+            </button>
           </div>
-          <p className="mt-4 text-sm text-slate-300">Si está ausente, sale de la ruleta y se vuelve a girar por el mismo premio.</p>
+          <p className="mt-4 text-sm text-slate-300">Si está ausente o se elimina, sale de la ruleta y se vuelve a girar por el mismo premio.</p>
         </Stage>
       ) : celebration && (
         <Stage label="Ganador del sorteo">
