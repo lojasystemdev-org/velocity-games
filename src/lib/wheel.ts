@@ -16,6 +16,21 @@ export function targetRotation(current: number, index: number, count: number, tu
   return current + turns * 360 + normalize(desired - normalize(current));
 }
 
+// Palette index for a segment. Five tones cycle in order; the last segment avoids matching the first.
+export function segmentTone(index: number, count: number, tones = 5): number {
+  const tone = index % tones;
+  return count > 1 && index === count - 1 && tone === 0 ? 2 : tone;
+}
+
+// Shrinks a label until it fits `maxWidth`; below `minSize` it is cut with an ellipsis.
+// Width is estimated as `charWidth` em per character (Montserrat ExtraBold averages ~0.62em).
+export function fitLabel(name: string, maxWidth: number, maxSize: number, minSize: number, charWidth = 0.62) {
+  const size = Math.min(maxSize, maxWidth / (charWidth * name.length));
+  if (size >= minSize) return { text: name, size };
+  const chars = Math.max(1, Math.floor(maxWidth / (charWidth * minSize)) - 1);
+  return { text: `${name.slice(0, chars).trimEnd()}…`, size: minSize };
+}
+
 export function easeOutQuart(t: number): number {
   return 1 - (1 - t) ** 4;
 }

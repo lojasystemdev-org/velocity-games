@@ -1,5 +1,25 @@
 import { expect, test } from 'bun:test';
-import { easeOutQuart, indexAtPointer, segmentPath, targetRotation } from './wheel';
+import { easeOutQuart, fitLabel, indexAtPointer, segmentPath, segmentTone, targetRotation } from './wheel';
+
+test('labels shrink to fit and truncate with an ellipsis below the minimum size', () => {
+  expect(fitLabel('Ana', 300, 30, 12)).toEqual({ text: 'Ana', size: 30 });
+  const shrunk = fitLabel('Gabriela Ochoa Jaramillo', 300, 30, 12);
+  expect(shrunk.text).toBe('Gabriela Ochoa Jaramillo');
+  expect(shrunk.size).toBeLessThan(30);
+  expect(shrunk.size).toBeGreaterThanOrEqual(12);
+  const cut = fitLabel('María Fernanda de los Ángeles Castillo Ordóñez', 200, 30, 12);
+  expect(cut.size).toBe(12);
+  expect(cut.text.endsWith('…')).toBe(true);
+  expect(cut.text.length * 0.62 * 12).toBeLessThan(200 + 0.62 * 12);
+});
+
+test('segment tones follow the palette order and never repeat across the seam', () => {
+  expect([0, 1, 2, 3, 4, 5].map(i => segmentTone(i, 12))).toEqual([0, 1, 2, 3, 4, 0]);
+  for (const count of [2, 6, 11, 91, 92]) {
+    for (let i = 0; i < count; i++) expect(segmentTone(i, count)).not.toBe(segmentTone((i + 1) % count, count));
+  }
+  expect(segmentTone(0, 1)).toBe(0);
+});
 
 test('target rotation stops the chosen segment under the pointer', () => {
   for (const count of [1, 2, 7, 92]) {

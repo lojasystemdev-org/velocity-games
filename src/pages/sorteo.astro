@@ -1,8 +1,16 @@
 ---
-import GameLayout from '@/layouts/GameLayout.astro';
+import Layout from '@/layouts/Layout.astro';
 import Sorteo from '@/components/Sorteo';
+import '@/styles/global.css';
 ---
 
-<GameLayout title="Sorteo | Velocity">
+<Layout title="Sorteo | Velocity">
     <Sorteo client:only="react" />
-</GameLayout>
+</Layout>
+
+<style is:global>
+    /* Designed at 1920x1080 with 1rem = 20px; scales with the screen and never drops below the browser default. */
+    html {
+        font-size: clamp(100%, min(1.04vw, 1.85vh), 250%);
+    }
+</style>
